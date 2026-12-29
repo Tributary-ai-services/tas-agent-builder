@@ -69,3 +69,40 @@ func TestSpaceContextDeniedSetsNoTenant(t *testing.T) {
 		t.Fatalf("status=%d tenant_id=%v, want 403 and no tenant", code, got)
 	}
 }
+
+// SEC-57: the optional variant must be a no-op without a space (internal agents have
+// none) and run the identical check when one is named.
+func runOptional(t *testing.T, v services.SpaceVerifier, header string) (int, interface{}) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("user_id", "u1") })
+	r.Use(optionalSpaceContextMiddleware(v))
+	var seen interface{}
+	r.GET("/x", func(c *gin.Context) { seen, _ = c.Get("tenant_id"); c.Status(http.StatusOK) })
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	if header != "" {
+		req.Header.Set("X-Space-ID", header)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w.Code, seen
+}
+
+func TestOptionalSpaceContextWithoutHeaderIsNoOp(t *testing.T) {
+	code, got := runOptional(t, fakeVerifier{err: services.ErrSpaceAccessDenied}, "")
+	if code != http.StatusOK || got != nil {
+		t.Fatalf("status=%d tenant_id=%v, want 200 and no tenant", code, got)
+	}
+}
+
+func TestOptionalSpaceContextWithHeaderVerifiesAndSetsTenant(t *testing.T) {
+	code, got := runOptional(t, fakeVerifier{m: &services.SpaceMembership{SpaceID: "s", TenantID: "tenant_real"}}, "s")
+	if code != http.StatusOK || got != "tenant_real" {
+		t.Fatalf("status=%d tenant_id=%v", code, got)
+	}
+	code, got = runOptional(t, fakeVerifier{err: services.ErrSpaceAccessDenied}, "foreign")
+	if code != http.StatusForbidden || got != nil {
+		t.Fatalf("status=%d tenant_id=%v, want 403 and no tenant", code, got)
+	}
+}

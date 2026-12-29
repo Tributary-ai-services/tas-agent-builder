@@ -575,11 +575,15 @@ func (h *AgentHandlers) ExecuteInternalAgent(c *gin.Context) {
 		return
 	}
 
-	scope, ok := agentScope(c)
-	if !ok {
+	// Internal agents belong to no space, so this route has none to scope by:
+	// it needs only the caller's identity. (AB-5 put agentScope here, which
+	// demands a verified space this route never had — every call returned 400.)
+	userID, exists := c.Get("user_id")
+	userStr, _ := userID.(string)
+	if !exists || userStr == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
 		return
 	}
-	userStr := scope.UserID
 
 	// Parse execution request - support both simple map and structured request
 	var rawReq map[string]interface{}
@@ -653,11 +657,20 @@ func (h *AgentHandlers) ExecuteInternalAgent(c *gin.Context) {
 		log.Printf("[DEBUG] No selected_documents in request")
 	}
 
-	// Parse tenant_id from request if provided (needed for document retrieval)
-	if tenantID, exists := rawReq["tenant_id"]; exists {
-		if tenantIDStr, ok := tenantID.(string); ok {
-			contextReq.TenantID = tenantIDStr
-		}
+	// The tenant for document retrieval comes ONLY from a verified space
+	// (optionalSpaceContextMiddleware sets it from aether-be's membership
+	// answer). The request body's tenant_id is ignored: retrieval runs with the
+	// service's own credentials, so a caller-chosen tenant chose whose documents
+	// were read (SEC-57).
+	if tenantID, ok := c.Get("tenant_id"); ok {
+		contextReq.TenantID, _ = tenantID.(string)
+	}
+	if len(contextReq.NotebookIDs) > 0 && contextReq.TenantID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "Space context required for document retrieval",
+			"details": "send the space you are acting in as the X-Space-ID header",
+		})
+		return
 	}
 
 	// Build system prompt with document context if notebook IDs are provided

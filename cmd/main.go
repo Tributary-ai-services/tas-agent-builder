@@ -266,7 +266,9 @@ func setupRouter(agentHandlers *handlers.AgentHandlers, skillHandlers *handlers.
 	{
 		internalAgents.GET("", agentHandlers.GetInternalAgents)
 		internalAgents.GET("/:id", agentHandlers.GetInternalAgent)
-		internalAgents.POST("/:id/execute", agentHandlers.ExecuteInternalAgent)
+		// Optional space: a verified X-Space-ID is the only source of the tenant
+		// used for document retrieval (SEC-57); without one, no retrieval.
+		internalAgents.POST("/:id/execute", optionalSpaceContextMiddleware(spaceVerifier), agentHandlers.ExecuteInternalAgent)
 	}
 
 	// Agent routes. Everything here acts on a space-owned agent, so the
@@ -397,6 +399,19 @@ func bearerToken(authHeader string) string {
 //   - aether-be unreachable → 503, failing closed. An isolation check that
 //     could not run has not passed.
 func spaceContextMiddleware(verifier services.SpaceVerifier) gin.HandlerFunc {
+	return spaceMiddleware(verifier, true)
+}
+
+// optionalSpaceContextMiddleware is for routes that work without a space but
+// can use a verified one: with no X-Space-ID it does nothing, with one it runs
+// the identical check (403 / 503 included). The internal-agent execute route
+// uses it so document retrieval can take its tenant from a verified space
+// instead of from the request body (SEC-57).
+func optionalSpaceContextMiddleware(verifier services.SpaceVerifier) gin.HandlerFunc {
+	return spaceMiddleware(verifier, false)
+}
+
+func spaceMiddleware(verifier services.SpaceVerifier, required bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		spaceID := strings.TrimSpace(c.GetHeader("X-Space-ID"))
 		if spaceID == "" {
@@ -405,6 +420,10 @@ func spaceContextMiddleware(verifier services.SpaceVerifier) gin.HandlerFunc {
 			// callers toward the header without improving the check, since
 			// neither is trusted.
 			spaceID = strings.TrimSpace(c.Query("space_id"))
+		}
+		if spaceID == "" && !required {
+			c.Next()
+			return
 		}
 		if spaceID == "" {
 			c.JSON(http.StatusBadRequest, gin.H{
