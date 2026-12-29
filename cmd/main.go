@@ -351,14 +351,15 @@ func authMiddleware(validator *auth.JWTValidator) gin.HandlerFunc {
 		}
 
 		// Extract user context from claims
-		userID, tenantID := validator.ExtractUserContext(claims)
+		userID, _ := validator.ExtractUserContext(claims)
 
 		// Set user context in Gin context
 		c.Set("user_id", userID)
 		// The raw token, so the space check can ask aether-be about THIS
 		// caller rather than about a privileged service account.
 		c.Set("access_token", bearerToken(authHeader))
-		c.Set("tenant_id", tenantID)
+		// tenant_id is NOT set here: it is whatever aether-be says the verified
+		// space belongs to, set by spaceContextMiddleware (SEC-27).
 		c.Set("user_email", claims.Email)
 		c.Set("user_name", claims.Name)
 		c.Set("username", claims.PreferredUsername)
@@ -440,6 +441,18 @@ func spaceContextMiddleware(verifier services.SpaceVerifier) gin.HandlerFunc {
 			return
 		}
 
+		// A membership with no tenant cannot be attributed to anyone; fail closed
+		// rather than let handlers fall back to a made-up one (SEC-27).
+		if membership.TenantID == "" {
+			log.Printf("[SPACE] membership for space=%s carried no tenant_id", spaceID)
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"error": "Space tenant could not be resolved",
+			})
+			c.Abort()
+			return
+		}
+
+		c.Set("tenant_id", membership.TenantID)
 		c.Set("space_id", membership.SpaceID)
 		c.Set("space_type", membership.SpaceType)
 		c.Set("space_tenant_id", membership.TenantID)
