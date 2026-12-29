@@ -26,9 +26,13 @@ commonLabels:
 # real fix is a rebuild tagged from a commit, which this pin should then track.
 # 2026-11-20 (Plan #22 W0.0): this said `latest` while production ran
 # spaceiso-892ff8f (digest sha256:56272184...), so `apply -k` would have
-# rolled onto a floating tag. Pinned to what runs; 1.0.0 (AB-13) follows. The model-migration
+# rolled onto a floating tag. Pinned to what runs; 1.0.0 (AB-13) followed.
+# 2026-12-29: 1.0.0 -> 1.0.2 (SEC-27, SEC-57). 1.0.1/1.0.2 were rolled with `set image` and
+# this pin was left on 1.0.0, so `apply -k` would have undone both security fixes (backlog #15).
+# Re-pin here every time you `set image`. The model-migration
 # CronJob pins its own image (a different build) in its manifest.
 images:
 - name: agent-builder
   newName: registry-api.tas.scharber.com/tas-agent-builder
-  newTag: 1.0.0
+  newTag: 1.0.2
+  digest: sha256:c0cacfc8fa2730198cd3a99d29f98519ceb79367b7dfcbce6320eca1ff082aa5
