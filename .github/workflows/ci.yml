@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Deliberately basic. Scope is the packages that build today: examples/, scripts/
+# and test/ do not compile (AB-8) and are excluded until they are fixed.
+env:
+  PKGS: ./auth/... ./cmd/... ./config/... ./events/... ./handlers/... ./models/... ./services/...
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: tas-agent-builder
+      # go.mod replaces go-events with ../aether-shared/go-events (as the Dockerfile does).
+      - uses: actions/checkout@v5
+        with:
+          repository: Tributary-ai-services/aether-shared
+          path: aether-shared
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tas-agent-builder/go.mod
+          cache-dependency-path: tas-agent-builder/go.sum
+      - name: Build
+        working-directory: tas-agent-builder
+        run: go build $PKGS
+      - name: Vet
+        working-directory: tas-agent-builder
+        run: go vet $PKGS
+      - name: Test
+        working-directory: tas-agent-builder
+        run: go test $PKGS
