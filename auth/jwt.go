@@ -144,23 +144,15 @@ func (v *JWTValidator) ValidateToken(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
-// ExtractUserContext extracts user context from JWT claims
+// ExtractUserContext returns the caller's user id from the JWT claims.
+//
+// It deliberately returns NO tenant id. It used to fabricate one as
+// "tenant_" + sub[:10], which is not a tenant (every user became their own) and is
+// not a valid tenant id anywhere else on the platform (SEC-27). The tenant comes
+// from aether-be, which owns membership: spaceContextMiddleware sets "tenant_id"
+// from the verified space.
 func (v *JWTValidator) ExtractUserContext(claims *Claims) (userID, tenantID string) {
-	// Use the subject as user ID
-	userID = claims.Sub
-	
-	// For tenant ID, we can use a combination of user ID and a default tenant
-	// In production, this might come from custom claims or be mapped differently
-	if userID != "" {
-		// Create a deterministic tenant ID based on user ID
-		// This ensures the same user always gets the same tenant
-		tenantID = fmt.Sprintf("tenant_%s", userID[:min(len(userID), 10)])
-	} else {
-		// Fallback to default tenant
-		tenantID = "default-tenant"
-	}
-	
-	return userID, tenantID
+	return claims.Sub, ""
 }
 
 // getRSAPublicKeyFromURL fetches the RSA public key from a dynamic JWKS endpoint
